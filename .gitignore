@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.env
+.venv
+env/
+venv/
+build/
+dist/
+
+# YOLO & Models
+*.pt
+*.onnx
+*.engine
+
+# App Specific
+snapshot_food.jpg
+*.log
+
+# IDEs
+.vscode/
+.idea/

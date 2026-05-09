@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Food Freshness Checker</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="dashboard-container">
+        <!-- Sidebar / Header area -->
+        <header class="header">
+            <div class="logo">
+                <h1>Food Freshness Checker</h1>
+            </div>
+            <div class="header-actions">
+                <div class="system-status">
+                    <span class="status-indicator online"></span>
+                    <span>Sistem Aktif</span>
+                </div>
+                <button id="open-settings" class="btn-settings" title="Settings">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                </button>
+            </div>
+        </header>
+
+        <main class="main-content">
+            <!-- Left Column: Camera Feed -->
+            <section class="camera-section">
+                <div class="section-header">
+                    <h2>Video Langsung</h2>
+                    <div class="live-indicator">
+                        <span class="pulse"></span>
+                        LIVE
+                    </div>
+                </div>
+                <div class="camera-container" id="camera-feed">
+                    <img src="/video_feed" alt="Live Camera Feed" id="live-video" style="width: 100%; height: 100%; object-fit: cover;">
+                </div>
+                <div class="camera-controls">
+                    <button class="btn active" id="btn-live">Langsung</button>
+                    <button class="btn" id="btn-resume" style="display: none; background-color: var(--accent-blue); border-color: var(--accent-blue);">Analisis Berikutnya</button>
+                    <button class="btn danger">Stop Darurat</button>
+                </div>
+            </section>
+
+            <!-- Right Column: Data and Analysis -->
+            <section class="data-section">
+                <!-- Status Card -->
+                <div class="card status-card" id="main-status-card">
+                    <h3 class="card-title">Status Analisis AI</h3>
+                    <div class="status-display">
+                        <div class="status-icon" id="status-icon">
+                            <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                        </div>
+                        <div class="status-text">
+                            <h2 id="status-heading">Menunggu Objek</h2>
+                            <p id="status-subheading">Letakkan makanan di area kamera</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Sensor Data Cards -->
+                <div class="sensor-grid">
+                    <div class="card sensor-card">
+                        <div class="sensor-header">
+                            <h3 class="card-title">Suhu</h3>
+                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"></path></svg>
+                        </div>
+                        <div class="sensor-value">
+                            <span id="temp-value">--</span><span class="unit">°C</span>
+                        </div>
+                        <div class="sensor-meta">
+                            <span class="meta-label">Status:</span>
+                            <span class="meta-value" id="temp-status">--</span>
+                        </div>
+                    </div>
+
+                    <div class="card sensor-card">
+                        <div class="sensor-header">
+                            <h3 class="card-title">Level Gas</h3>
+                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 20A7 7 0 0 1 4 13c0-3.5 2-6 5-9 3 3 5 5.5 5 9a7 7 0 0 1-3 7Z"></path></svg>
+                        </div>
+                        <div class="sensor-value">
+                            <span id="gas-value">--</span><span class="unit">ppm</span>
+                        </div>
+                        <div class="sensor-meta">
+                            <span class="meta-label">Status:</span>
+                            <span class="meta-value" id="gas-status">--</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- AI Details Card -->
+                <div class="card details-card">
+                    <h3 class="card-title">Laporan Kesegaran Makanan</h3>
+                    <div class="details-content">
+                        <div class="detail-row">
+                            <span class="detail-label">Skor Keputusan:</span>
+                            <span class="detail-value" id="decision-score">0</span>
+                        </div>
+                        <div class="detail-row" id="breakdown-row" style="display: none;">
+                            <span class="detail-label">Rincian Skor:</span>
+                            <span class="detail-value" id="score-breakdown" style="font-size: 0.75rem; color: var(--text-muted);">Gas: +0 | Temp: +0 | AI: +0</span>
+                        </div>
+                        <div class="detail-row">
+                            <span class="detail-label">Benda Asing:</span>
+                            <span class="detail-value" id="foreign-object-value">Tidak Terdeteksi</span>
+                        </div>
+                        <div class="detail-row explanation-row">
+                            <span class="detail-label">Penjelasan:</span>
+                            <p class="explanation-text" id="explanation-text">
+                                Menunggu analisis AI...
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="hardware-info">
+                    <p id="arduino-port-info">Arduino Serial: Menghubungkan... @ 9600 baud</p>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>Checker Settings</h3>
+                <button id="close-settings" class="close-btn">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="settings-group">
+                    <label for="gemini-key">Gemini API Key</label>
+                    <div class="input-with-button">
+                        <input type="password" id="gemini-key" placeholder="Enter your Gemini API Key" class="settings-input">
+                        <button id="save-key" class="btn active">Save</button>
+                    </div>
+                    <p class="settings-hint">Used for AI food analysis and contamination detection.</p>
+                </div>
+
+                <div class="settings-divider"></div>
+
+                <div class="settings-grid">
+                    <div class="settings-group">
+                        <label for="camera-select">Camera Source</label>
+                        <select id="camera-select" class="settings-select">
+                            <option value="0">Camera 0 (Default)</option>
+                            <option value="1">Camera 1</option>
+                            <option value="2">Camera 2</option>
+                        </select>
+                    </div>
+
+                    <div class="settings-group">
+                        <label for="arduino-select">Arduino Port</label>
+                        <select id="arduino-select" class="settings-select">
+                            <option value="AUTO">Auto Detect</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <p>System v1.0.4 | Industrial Build</p>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
