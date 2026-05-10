@@ -320,7 +320,13 @@ def generate_frames():
                     
                 elif time.time() - food_present_start_time > 3 and not analysis_done_for_this_object and not is_processing_api:
                     filename = "snapshot_food.jpg"
-                    cv2.imwrite(filename, frame)
+                    try:
+                        cv2.imwrite(filename, frame)
+                        print(f"Snapshot berhasil disimpan ke {os.path.abspath(filename)}")
+                    except Exception as e:
+                        print(f"GAGAL simpan snapshot: {e}")
+                        ai_analysis_result = {"status": "error", "penjelasan": f"Gagal simpan snapshot: {e}"}
+                        continue
                     
                     # Simpan snapshot untuk mode PAUSED
                     ret_snap, buffer_snap = cv2.imencode('.jpg', annotated_frame)
