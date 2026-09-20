@@ -8,7 +8,7 @@ a = Analysis(
         ('index.html', '.'), 
         ('style.css', '.'), 
         ('app.js', '.'), 
-        ('yolov8n.pt', '.')
+        ('yolov8s-worldv2.pt', '.')
     ],
     hiddenimports=[
         'pyttsx3.drivers',

@@ -143,6 +143,17 @@
                     <p class="settings-hint">Used for AI food analysis and contamination detection.</p>
                 </div>
 
+                <div class="settings-group">
+                    <label for="gemini-model">Gemini Model <span id="model-status" class="model-status"></span></label>
+                    <div class="input-with-button">
+                        <select id="gemini-model" class="settings-select">
+                            <option value="">-- Simpan API Key dulu --</option>
+                        </select>
+                        <button id="refresh-models" class="btn" title="Muat ulang daftar model">↻</button>
+                    </div>
+                    <p class="settings-hint">Picker terisi otomatis dari API key kamu. Pilih model lalu otomatis tersimpan.</p>
+                </div>
+
                 <div class="settings-divider"></div>
 
                 <div class="settings-grid">
@@ -162,9 +173,29 @@
                         </select>
                     </div>
                 </div>
+
+                <div class="settings-divider"></div>
+
+                <div class="settings-group">
+                    <label>Threshold Gas Manual (ppm / analog 0–1023)</label>
+                    <div class="settings-grid">
+                        <div class="settings-group">
+                            <label for="gas-min" class="sub-label">Min — batas Segar</label>
+                            <input type="number" id="gas-min" min="0" max="10000" step="1" placeholder="450" class="settings-input">
+                        </div>
+                        <div class="settings-group">
+                            <label for="gas-max" class="sub-label">Max — batas Bahaya</label>
+                            <input type="number" id="gas-max" min="0" max="10000" step="1" placeholder="800" class="settings-input">
+                        </div>
+                    </div>
+                    <div class="input-with-button" style="margin-top: 10px;">
+                        <button id="save-gas" class="btn active" style="flex: 1;">Simpan Threshold Gas</button>
+                    </div>
+                    <p class="settings-hint" id="gas-hint">Logika: &lt; Min = Segar (skor +0) | Min–Max = Sedang (skor +1) | &gt; Max = Tinggi (skor +2).</p>
+                </div>
             </div>
             <div class="modal-footer">
-                <p>System v1.0.4 | Industrial Build</p>
+                <p>System v1.0.5 | Industrial Build</p>
             </div>
         </div>
     </div>

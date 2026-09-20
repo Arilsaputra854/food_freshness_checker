@@ -616,6 +616,45 @@ body {
     gap: 20px;
 }
 
+.sub-label {
+    font-size: 0.75rem !important;
+    color: var(--text-muted) !important;
+    font-weight: 400 !important;
+}
+
+.model-status {
+    font-size: 0.7rem;
+    font-weight: 400;
+    color: var(--status-safe);
+    margin-left: 6px;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.model-status.loading {
+    color: var(--accent-blue);
+}
+
+.model-status.error {
+    color: var(--status-danger);
+}
+
+#refresh-models {
+    flex-shrink: 0;
+    width: 46px;
+    font-size: 1.1rem;
+    padding: 10px 0;
+    text-align: center;
+}
+
+#gemini-model {
+    flex: 1;
+}
+
+#save-gas {
+    width: 100%;
+}
+
 @media (max-width: 1024px) {
     .main-content {
         grid-template-columns: 1fr;

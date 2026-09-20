@@ -60,9 +60,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     tempStatus.style.color = "var(--status-safe)";
                 }
                 
-                if (gas > 450) {
+                // Threshold gas dinamis dari Settings (fallback ke default backend)
+                const gasMin = (data.config && data.config.gas_min != null) ? data.config.gas_min : 450;
+                const gasMax = (data.config && data.config.gas_max != null) ? data.config.gas_max : 800;
+                if (gas > gasMax) {
                     gasStatus.textContent = "Tinggi";
                     gasStatus.style.color = "var(--status-danger)";
+                } else if (gas >= gasMin) {
+                    gasStatus.textContent = "Sedang";
+                    gasStatus.style.color = "var(--status-warning)";
                 } else {
                     gasStatus.textContent = "Segar";
                     gasStatus.style.color = "var(--status-safe)";
@@ -226,6 +232,8 @@ document.addEventListener('DOMContentLoaded', () => {
         openSettingsBtn.addEventListener('click', () => {
             settingsModal.classList.add('active');
             refreshPorts(); // Refresh ports when opening settings
+            loadConfig(); // Sinkronkan input gas + model aktif
+            loadModels(); // Isi picker model otomatis
         });
     }
 
@@ -245,6 +253,143 @@ document.addEventListener('DOMContentLoaded', () => {
     // 5. API Key Handling
     const saveKeyBtn = document.getElementById('save-key');
     const geminiInput = document.getElementById('gemini-key');
+    const geminiModelSelect = document.getElementById('gemini-model');
+    const refreshModelsBtn = document.getElementById('refresh-models');
+    const modelStatus = document.getElementById('model-status');
+    const gasMinInput = document.getElementById('gas-min');
+    const gasMaxInput = document.getElementById('gas-max');
+    const saveGasBtn = document.getElementById('save-gas');
+    const gasHint = document.getElementById('gas-hint');
+
+    function setModelStatus(text, mode) {
+        if (!modelStatus) return;
+        modelStatus.textContent = text || "";
+        modelStatus.className = "model-status" + (mode ? " " + mode : "");
+    }
+
+    // Isi picker model dari backend (otomatis terpanggil setelah save API key)
+    async function loadModels() {
+        if (!geminiModelSelect) return;
+        setModelStatus("memuat...", "loading");
+        try {
+            const response = await fetch('/api/list_models');
+            const res = await response.json();
+            const models = res.models || [];
+            const current = res.current || "";
+            geminiModelSelect.innerHTML = "";
+            models.forEach(name => {
+                const opt = document.createElement('option');
+                opt.value = name;
+                opt.textContent = name;
+                geminiModelSelect.appendChild(opt);
+            });
+            if (current) {
+                geminiModelSelect.value = current;
+                setModelStatus("● " + current, "");
+            } else {
+                setModelStatus("", "");
+            }
+            if (res.status === "need_key") {
+                setModelStatus("simpan API key dulu", "error");
+            } else if (res.status === "fallback") {
+                setModelStatus("● " + current + " (offline list)", "loading");
+            }
+        } catch (err) {
+            console.error("Gagal memuat model", err);
+            setModelStatus("gagal memuat", "error");
+        }
+    }
+
+    // Muat threshold gas + model aktif ke form settings
+    async function loadConfig() {
+        try {
+            const response = await fetch('/api/get_config');
+            const cfg = await response.json();
+            if (gasMinInput && cfg.gas_min != null) gasMinInput.value = cfg.gas_min;
+            if (gasMaxInput && cfg.gas_max != null) gasMaxInput.value = cfg.gas_max;
+            if (gasHint) {
+                gasHint.innerHTML = `Aktif: &lt; ${cfg.gas_min} = Segar (skor +0) | ${cfg.gas_min}–${cfg.gas_max} = Sedang (skor +1) | &gt; ${cfg.gas_max} = Tinggi (skor +2).`;
+            }
+            // Pastikan opsi model aktif ada di picker
+            if (geminiModelSelect && cfg.model) {
+                const exists = Array.from(geminiModelSelect.options).some(o => o.value === cfg.model);
+                if (!exists) {
+                    const opt = document.createElement('option');
+                    opt.value = cfg.model;
+                    opt.textContent = cfg.model;
+                    geminiModelSelect.appendChild(opt);
+                }
+                geminiModelSelect.value = cfg.model;
+                setModelStatus("● " + cfg.model, "");
+            }
+        } catch (err) {
+            console.error("Gagal memuat config", err);
+        }
+    }
+
+    if (refreshModelsBtn) {
+        refreshModelsBtn.addEventListener('click', async () => {
+            refreshModelsBtn.disabled = true;
+            await loadModels();
+            refreshModelsBtn.disabled = false;
+        });
+    }
+
+    if (geminiModelSelect) {
+        geminiModelSelect.addEventListener('change', async (e) => {
+            const model = e.target.value;
+            if (!model) return;
+            setModelStatus("menyimpan...", "loading");
+            try {
+                const response = await fetch('/api/set_model', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ model })
+                });
+                const res = await response.json();
+                if (res.status === "success") {
+                    setModelStatus("● " + res.model, "");
+                } else {
+                    setModelStatus("gagal simpan", "error");
+                    alert("Gagal mengganti model: " + (res.message || "unknown error"));
+                }
+            } catch (err) {
+                console.error("Error set model", err);
+                setModelStatus("error koneksi", "error");
+            }
+        });
+    }
+
+    if (saveGasBtn) {
+        saveGasBtn.addEventListener('click', async () => {
+            const gasMin = parseInt(gasMinInput.value, 10);
+            const gasMax = parseInt(gasMaxInput.value, 10);
+            if (isNaN(gasMin) || isNaN(gasMax)) return alert("Isi Min dan Max gas dengan angka!");
+            if (gasMin >= gasMax) return alert("Min harus lebih kecil dari Max!");
+            saveGasBtn.textContent = "Menyimpan...";
+            saveGasBtn.disabled = true;
+            try {
+                const response = await fetch('/api/set_gas_threshold', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ gas_min: gasMin, gas_max: gasMax })
+                });
+                const res = await response.json();
+                if (res.status === "success") {
+                    alert(`Threshold gas tersimpan: Min=${res.gas_min}, Max=${res.gas_max}`);
+                    loadConfig();
+                } else {
+                    alert("Gagal simpan: " + (res.message || "unknown error"));
+                }
+            } catch (err) {
+                console.error("Error saving gas threshold", err);
+                alert("Error koneksi ke server.");
+            } finally {
+                saveGasBtn.textContent = "Simpan Threshold Gas";
+                saveGasBtn.disabled = false;
+            }
+        });
+    }
     
     if (saveKeyBtn) {
         saveKeyBtn.addEventListener('click', async () => {
@@ -264,6 +409,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (res.status === "success") {
                     alert("API Key Berhasil Disimpan & Dikonfigurasi!");
                     geminiInput.value = ""; // Clear for security
+                    await loadModels(); // Otomatis isi picker model dari key yang baru
                 } else {
                     alert("Gagal konfigurasi API Key.");
                 }
@@ -276,4 +422,8 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
+
+    // Muat config + model saat pertama kali dibuka (agar picker tidak kosong)
+    loadConfig();
+    loadModels();
 });

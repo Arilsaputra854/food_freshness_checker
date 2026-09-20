@@ -30,17 +30,40 @@ def resource_path(relative_path):
 
 # Variable Global Konfigurasi (Bisa diupdate via UI)
 GOOGLE_API_KEY = "AIzaSyBTjOCBMl_e6GWSeJ8hB0__S5T_puFinoo" 
+GEMINI_MODEL_NAME = "gemini-2.0-flash"
 model_gemini = None # Akan diisi objek model setelah konfigurasi
 ser = None 
 ARDUINO_PORT = "AUTO" 
 
-def configure_gemini(api_key):
-    global GOOGLE_API_KEY, model_gemini
+# Threshold gas manual (bisa diubah via UI Settings)
+# Logika: gas < MIN => Segar (skor 0) | MIN <= gas <= MAX => Sedang (skor 1) | gas > MAX => Tinggi (skor 2)
+# Default disesuaikan range analog MQ (0-1023): 450 & 800
+GAS_THRESHOLD_MIN = 450
+GAS_THRESHOLD_MAX = 800
+
+# Daftar fallback jika list_models API gagal / belum ada key
+FALLBACK_GEMINI_MODELS = [
+    "gemini-2.0-flash",
+    "gemini-2.0-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-1.5-flash",
+    "gemini-1.5-pro",
+]
+
+def configure_gemini(api_key=None, model_name=None):
+    global GOOGLE_API_KEY, GEMINI_MODEL_NAME, model_gemini
     try:
-        GOOGLE_API_KEY = api_key
+        if api_key:
+            GOOGLE_API_KEY = api_key
+        if model_name:
+            GEMINI_MODEL_NAME = model_name
+        if not GOOGLE_API_KEY:
+            print("Gemini API Key kosong.")
+            return False
         genai.configure(api_key=GOOGLE_API_KEY)
-        model_gemini = genai.GenerativeModel('gemini-3.1-flash-lite')
-        print("Gemini AI berhasil dikonfigurasi.")
+        model_gemini = genai.GenerativeModel(GEMINI_MODEL_NAME)
+        print(f"Gemini AI berhasil dikonfigurasi. Model: {GEMINI_MODEL_NAME}")
         return True
     except Exception as e:
         print(f"Gagal konfigurasi Gemini: {e}")
@@ -78,7 +101,7 @@ def connect_arduino(port):
 # Jalankan koneksi awal (Coba AUTO dulu)
 connect_arduino("AUTO")
 
-YOLO_MODEL_PATH = "yolov8s-worldv2.pt" # Menggunakan YOLO-World untuk deteksi tanpa training
+YOLO_MODEL_PATH = resource_path("yolov8s-worldv2.pt") # Dibundle via main.spec -> _internal (EXE) / cwd (dev)
 
 # Setup YOLO
 print("Memuat model YOLO-World...")
@@ -153,12 +176,12 @@ def speak_status(text):
 def calculate_freshness_score(gas, temp, visual_status):
     breakdown = {"gas": 0, "temp": 0, "visual": 0}
     
-    # 1. Gas Score
-    if gas < 1200:
+    # 1. Gas Score (pakai threshold manual dari Settings)
+    if gas < GAS_THRESHOLD_MIN:
         breakdown["gas"] = 0
-    elif 1200 <= gas <= 2000:
+    elif gas <= GAS_THRESHOLD_MAX:
         breakdown["gas"] = 1
-    else: # > 2000
+    else: # > MAX
         breakdown["gas"] = 2
         
     # 2. Temperature Score
@@ -372,7 +395,13 @@ def get_data():
         "is_processing_api": is_processing_api,
         "yolo_status": yolo_status,
         "system_state": system_state,
-        "arduino_port": current_port
+        "arduino_port": current_port,
+        "config": {
+            "gas_min": GAS_THRESHOLD_MIN,
+            "gas_max": GAS_THRESHOLD_MAX,
+            "model": GEMINI_MODEL_NAME,
+            "api_key_configured": bool(GOOGLE_API_KEY and model_gemini)
+        }
     })
 
 @app.route('/api/resume')
@@ -406,8 +435,78 @@ def list_ports():
 def set_api_key():
     data = request.json
     api_key = data.get('api_key', '')
-    success = configure_gemini(api_key)
-    return jsonify({"status": "success" if success else "error"})
+    model_name = data.get('model', None)  # opsional: sekalian set model
+    success = configure_gemini(api_key, model_name)
+    return jsonify({"status": "success" if success else "error", "model": GEMINI_MODEL_NAME})
+
+@app.route('/api/get_config')
+def get_config():
+    return jsonify({
+        "gas_min": GAS_THRESHOLD_MIN,
+        "gas_max": GAS_THRESHOLD_MAX,
+        "model": GEMINI_MODEL_NAME,
+        "api_key_configured": bool(GOOGLE_API_KEY and model_gemini)
+    })
+
+@app.route('/api/set_gas_threshold', methods=['POST'])
+def set_gas_threshold():
+    global GAS_THRESHOLD_MIN, GAS_THRESHOLD_MAX
+    try:
+        data = request.json or {}
+        gas_min = int(data.get('gas_min', GAS_THRESHOLD_MIN))
+        gas_max = int(data.get('gas_max', GAS_THRESHOLD_MAX))
+        if gas_min < 0 or gas_max < 0:
+            return jsonify({"status": "error", "message": "Threshold tidak boleh negatif"}), 400
+        if gas_min >= gas_max:
+            return jsonify({"status": "error", "message": "Min harus lebih kecil dari Max"}), 400
+        GAS_THRESHOLD_MIN = gas_min
+        GAS_THRESHOLD_MAX = gas_max
+        print(f"Threshold gas diupdate: MIN={gas_min} MAX={gas_max}")
+        return jsonify({"status": "success", "gas_min": gas_min, "gas_max": gas_max})
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 400
+
+@app.route('/api/set_model', methods=['POST'])
+def set_model():
+    data = request.json or {}
+    model_name = (data.get('model', '') or '').strip()
+    if not model_name:
+        return jsonify({"status": "error", "message": "Nama model kosong"}), 400
+    success = configure_gemini(None, model_name)
+    return jsonify({"status": "success" if success else "error", "model": GEMINI_MODEL_NAME})
+
+@app.route('/api/list_models')
+def list_models():
+    """Ambil daftar model Gemini yang tersedia untuk API key saat ini.
+    Dipakai untuk mengisi picker model otomatis setelah user share/save API key."""
+    try:
+        if not GOOGLE_API_KEY:
+            return jsonify({"status": "need_key", "models": FALLBACK_GEMINI_MODELS, "current": GEMINI_MODEL_NAME})
+        genai.configure(api_key=GOOGLE_API_KEY)
+        models = []
+        for m in genai.list_models():
+            try:
+                methods = getattr(m, 'supported_generation_methods', []) or []
+                if 'generateContent' in methods:
+                    name = getattr(m, 'name', '')
+                    if name.startswith('models/'):
+                        name = name.replace('models/', '')
+                    models.append(name)
+            except Exception:
+                continue
+        # Filter hanya yang relevan (gemini) & urutkan, pastikan model aktif ikut
+        models = sorted(set([x for x in models if 'gemini' in x.lower()]))
+        if GEMINI_MODEL_NAME not in models:
+            models.append(GEMINI_MODEL_NAME)
+        if not models:
+            models = list(FALLBACK_GEMINI_MODELS)
+        return jsonify({"status": "success", "models": models, "current": GEMINI_MODEL_NAME})
+    except Exception as e:
+        print(f"Gagal list models: {e}")
+        models = list(FALLBACK_GEMINI_MODELS)
+        if GEMINI_MODEL_NAME not in models:
+            models.insert(0, GEMINI_MODEL_NAME)
+        return jsonify({"status": "fallback", "models": models, "current": GEMINI_MODEL_NAME, "error": str(e)})
 
 import webview
 
