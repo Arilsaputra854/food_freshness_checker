@@ -1,11 +1,11 @@
 # Food Freshness Checker
 
-Sistem monitoring kualitas makanan industri berbasis AI dan IoT. Aplikasi ini menggunakan **YOLO-World** untuk deteksi objek (tray makanan) secara real-time dan **Gemini 1.5 Flash** untuk analisis kesegaran serta deteksi benda asing secara mendalam.
+Sistem monitoring kualitas makanan industri berbasis AI dan IoT. Aplikasi ini menggunakan **tombol Capture manual** untuk mengambil snapshot kamera dan **Gemini Vision** untuk analisis kesegaran serta deteksi benda asing secara mendalam.
 
 ## 🚀 Fitur Utama
 
-- **Deteksi Objek Real-time**: Menggunakan YOLO untuk mendeteksi tray makanan secara otomatis.
-- **Analisis AI (Gemini Vision)**: Mendeteksi benda asing, perubahan warna, dan tingkat kesegaran makanan melalui cloud.
+- **Capture Manual**: Tekan tombol Capture & Analisis untuk snapshot dan analisis AI (ringan, tanpa model lokal).
+- **Analisis AI (Gemini Vision)**: Mendeteksi benda asing, perubahan warna, dan tingkat kesegaran makanan melalui cloud (model bisa dipilih via Settings).
 - **Integrasi Sensor Arduino**: Monitoring suhu dan kadar gas (amonia/gas busuk) secara langsung.
 - **Sistem Skor Keputusan**: Memberikan status akhir (Aman, Risiko, Bahaya) berdasarkan gabungan data sensor dan visual.
 - **Pengumuman Suara (TTS)**: Memberikan peringatan suara dalam Bahasa Indonesia.

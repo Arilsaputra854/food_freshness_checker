@@ -6,10 +6,9 @@ import serial.tools.list_ports
 import time
 import json
 import threading
-import google.generativeai as genai
+from google import genai
 import numpy as np
 from PIL import Image
-from ultralytics import YOLO
 from flask import Flask, Response, jsonify, request
 import certifi
 
@@ -20,6 +19,25 @@ os.environ['REQUESTS_CA_BUNDLE'] = certifi.where()
 # ==========================================
 # KONFIGURASI & HELPER EXE
 # ==========================================
+def app_dir():
+    """Folder tempat EXE/cwd berjalan — untuk .env & log.txt (tahan restart)."""
+    if getattr(sys, 'frozen', False):
+        return os.path.dirname(sys.executable)
+    return os.path.abspath(".")
+
+APP_DIR = app_dir()
+ENV_PATH = os.path.join(APP_DIR, ".env")
+LOG_PATH = os.path.join(APP_DIR, "log.txt")
+
+# Alihkan semua print/log ke file (EXE berjalan windowed tanpa console)
+try:
+    _log_file = open(LOG_PATH, "a", encoding="utf-8", buffering=1)
+    _log_file.write(f"\n===== Food Freshness Checker started {time.strftime('%Y-%m-%d %H:%M:%S')} =====\n")
+    sys.stdout = _log_file
+    sys.stderr = _log_file
+except Exception:
+    pass
+
 def resource_path(relative_path):
     """ Get absolute path to resource, works for dev and for PyInstaller """
     try:
@@ -28,10 +46,41 @@ def resource_path(relative_path):
         base_path = os.path.abspath(".")
     return os.path.join(base_path, relative_path)
 
-# Variable Global Konfigurasi (Bisa diupdate via UI)
+def load_env_file():
+    """Baca .env sederhana (tanpa dependensi tambahan)."""
+    vals = {}
+    try:
+        with open(ENV_PATH, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                vals[k.strip()] = v.strip().strip('"').strip("'")
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        print(f"Gagal baca .env: {e}")
+    return vals
+
+def save_env_file():
+    """Simpan konfigurasi saat ini ke .env agar tahan restart."""
+    try:
+        with open(ENV_PATH, "w", encoding="utf-8") as f:
+            f.write(f"GOOGLE_API_KEY={GOOGLE_API_KEY}\n")
+            f.write(f"GEMINI_MODEL_NAME={GEMINI_MODEL_NAME}\n")
+            f.write(f"GAS_THRESHOLD_MIN={GAS_THRESHOLD_MIN}\n")
+            f.write(f"GAS_THRESHOLD_MAX={GAS_THRESHOLD_MAX}\n")
+        print(f"Konfigurasi disimpan ke {ENV_PATH}")
+        return True
+    except Exception as e:
+        print(f"Gagal simpan .env: {e}")
+        return False
+
+# Variable Global Konfigurasi (Bisa diupdate via UI, tersimpan di .env)
 GOOGLE_API_KEY = "AIzaSyBTjOCBMl_e6GWSeJ8hB0__S5T_puFinoo" 
 GEMINI_MODEL_NAME = "gemini-2.0-flash"
-model_gemini = None # Akan diisi objek model setelah konfigurasi
+gemini_client = None # Akan diisi objek Client setelah konfigurasi
 ser = None 
 ARDUINO_PORT = "AUTO" 
 
@@ -40,6 +89,22 @@ ARDUINO_PORT = "AUTO"
 # Default disesuaikan range analog MQ (0-1023): 450 & 800
 GAS_THRESHOLD_MIN = 450
 GAS_THRESHOLD_MAX = 800
+
+# Muat konfigurasi tersimpan (.env) agar setting tahan restart
+_saved = load_env_file()
+if _saved.get("GOOGLE_API_KEY"):
+    GOOGLE_API_KEY = _saved["GOOGLE_API_KEY"]
+if _saved.get("GEMINI_MODEL_NAME"):
+    GEMINI_MODEL_NAME = _saved["GEMINI_MODEL_NAME"]
+try:
+    if _saved.get("GAS_THRESHOLD_MIN") is not None:
+        GAS_THRESHOLD_MIN = int(_saved["GAS_THRESHOLD_MIN"])
+    if _saved.get("GAS_THRESHOLD_MAX") is not None:
+        GAS_THRESHOLD_MAX = int(_saved["GAS_THRESHOLD_MAX"])
+except ValueError:
+    pass
+if _saved:
+    print(f"Konfigurasi dimuat dari {ENV_PATH}")
 
 # Daftar fallback jika list_models API gagal / belum ada key
 FALLBACK_GEMINI_MODELS = [
@@ -51,8 +116,8 @@ FALLBACK_GEMINI_MODELS = [
     "gemini-1.5-pro",
 ]
 
-def configure_gemini(api_key=None, model_name=None):
-    global GOOGLE_API_KEY, GEMINI_MODEL_NAME, model_gemini
+def configure_gemini(api_key=None, model_name=None, persist=True):
+    global GOOGLE_API_KEY, GEMINI_MODEL_NAME, gemini_client
     try:
         if api_key:
             GOOGLE_API_KEY = api_key
@@ -61,9 +126,10 @@ def configure_gemini(api_key=None, model_name=None):
         if not GOOGLE_API_KEY:
             print("Gemini API Key kosong.")
             return False
-        genai.configure(api_key=GOOGLE_API_KEY)
-        model_gemini = genai.GenerativeModel(GEMINI_MODEL_NAME)
+        gemini_client = genai.Client(api_key=GOOGLE_API_KEY)
         print(f"Gemini AI berhasil dikonfigurasi. Model: {GEMINI_MODEL_NAME}")
+        if persist:
+            save_env_file()
         return True
     except Exception as e:
         print(f"Gagal konfigurasi Gemini: {e}")
@@ -100,19 +166,6 @@ def connect_arduino(port):
 
 # Jalankan koneksi awal (Coba AUTO dulu)
 connect_arduino("AUTO")
-
-YOLO_MODEL_PATH = resource_path("yolov8s-worldv2.pt") # Dibundle via main.spec -> _internal (EXE) / cwd (dev)
-
-# Setup YOLO
-print("Memuat model YOLO-World...")
-model_yolo = YOLO(YOLO_MODEL_PATH)
-
-# Set target deteksi secara dinamis (Zero-Shot)
-try:
-    model_yolo.set_classes(["stainless steel tray"])
-    print("YOLO-World siap: Target deteksi 'stainless steel tray'")
-except Exception as e:
-    print(f"Catatan: Gunakan pip install ultralytics --upgrade jika set_classes error. Error: {e}")
 
 # Variabel Global untuk menampung data
 last_sensor_data = {"temp": 0.0, "gas": 0, "updated": False}
@@ -209,7 +262,7 @@ def analyze_food_with_gemini(image_path):
     system_state = "ANALYZING"
     ai_analysis_result = "...Sedang Menganalisis ke Cloud..."
 
-    if not model_gemini:
+    if not gemini_client:
         ai_analysis_result = {"status": "error", "penjelasan": "API Key Gemini belum disetting!"}
         is_processing_api = False
         return
@@ -227,12 +280,16 @@ def analyze_food_with_gemini(image_path):
       "status": "aman" atau "bahaya",
       "ada_benda_asing": true atau false,
       "benda_asing_detail": "sebutkan bendanya jika ada, jika tidak isi null",
+      "jenis_makanan": "nama makanan yang terlihat (misal 'nasi goreng', 'apel'), jika tidak jelas isi null",
       "penjelasan": "jelaskan apa yang kamu lihat"
     }
     """
 
     try:
-        response = model_gemini.generate_content([prompt, img])
+        response = gemini_client.models.generate_content(
+            model=GEMINI_MODEL_NAME,
+            contents=[prompt, img]
+        )
         text_response = response.text.strip()
         cleaned_json = text_response.replace("```json", "").replace("```", "")
         ai_res = json.loads(cleaned_json)
@@ -282,20 +339,20 @@ def analyze_food_with_gemini(image_path):
     is_processing_api = False
 
 # ==========================================
-# VIDEO STREAM GENERATOR
+# VIDEO STREAM (MANUAL)
+# Analisis dipicu via tombol Capture -> POST /api/capture
 # ==========================================
-# Variabel Logika Trigger
-food_present_start_time = None
-analysis_done_for_this_object = False
-yolo_status = "idle"
 camera_index = 0
+latest_frame = None
+frame_lock = threading.Lock()
 
 def generate_frames():
-    global food_present_start_time, analysis_done_for_this_object, is_processing_api, ai_analysis_result, yolo_status, camera_index, system_state, last_snapshot_bytes
+    global camera_index, system_state, last_snapshot_bytes, latest_frame
     cap = cv2.VideoCapture(camera_index)
     current_idx = camera_index
-    
+
     while True:
+        # Saat PAUSED: tampilkan snapshot beku hasil capture
         if system_state == "PAUSED" and last_snapshot_bytes:
             yield (b'--frame\r\n'
                    b'Content-Type: image/jpeg\r\n\r\n' + last_snapshot_bytes + b'\r\n')
@@ -306,71 +363,25 @@ def generate_frames():
             cap.release()
             cap = cv2.VideoCapture(camera_index)
             current_idx = camera_index
-            
+
         ret, frame = cap.read()
-        if not ret: 
+        if not ret:
             frame = np.zeros((480, 640, 3), dtype=np.uint8)
-            cv2.putText(frame, f"Kamera {camera_index} tidak ditemukan", (50, 240), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
+            cv2.putText(frame, f"Kamera {camera_index} tidak tersedia", (50, 240), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
             time.sleep(0.5)
             if current_idx == camera_index:
                 cap.release()
                 cap = cv2.VideoCapture(camera_index)
-            results = []
-            annotated_frame = frame.copy()
-            food_detected_now = False
-        else:
-            # 1. Jalankan YOLO Lokal (Mencari Tray)
-            results = model_yolo(frame, verbose=False, conf=0.45) 
-            annotated_frame = frame.copy()
-            food_detected_now = False
-        
-        for r in results:
-            boxes = r.boxes
-            if len(boxes) > 0:
-                food_detected_now = True
-                for box in boxes:
-                    x1, y1, x2, y2 = map(int, box.xyxy[0])
-                    # Gambar kotak Cyan untuk Tray
-                    cv2.rectangle(annotated_frame, (x1, y1), (x2, y2), (255, 255, 0), 2)
-                    cv2.putText(annotated_frame, "TRAY DETECTED", (x1, y1-10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 0), 2)
 
-        # 2. Logika Trigger (Hanya jika IDLE)
-        if system_state == "IDLE":
-            if food_detected_now:
-                yolo_status = "detected"
-                if food_present_start_time is None:
-                    food_present_start_time = time.time()
-                    
-                elif time.time() - food_present_start_time > 3 and not analysis_done_for_this_object and not is_processing_api:
-                    filename = "snapshot_food.jpg"
-                    try:
-                        cv2.imwrite(filename, frame)
-                        print(f"Snapshot berhasil disimpan ke {os.path.abspath(filename)}")
-                    except Exception as e:
-                        print(f"GAGAL simpan snapshot: {e}")
-                        ai_analysis_result = {"status": "error", "penjelasan": f"Gagal simpan snapshot: {e}"}
-                        continue
-                    
-                    # Simpan snapshot untuk mode PAUSED
-                    ret_snap, buffer_snap = cv2.imencode('.jpg', annotated_frame)
-                    if ret_snap:
-                        last_snapshot_bytes = buffer_snap.tobytes()
-                        
-                    api_thread = threading.Thread(target=analyze_food_with_gemini, args=(filename,))
-                    api_thread.start()
-                    analysis_done_for_this_object = True
-            else:
-                yolo_status = "idle"
-                food_present_start_time = None
-                analysis_done_for_this_object = False
-                if not is_processing_api:
-                    ai_analysis_result = None
+        # Simpan frame terakhir untuk kebutuhan tombol Capture
+        with frame_lock:
+            latest_frame = frame.copy()
 
         # Encode frame jadi JPEG
-        ret, buffer = cv2.imencode('.jpg', annotated_frame)
+        ret, buffer = cv2.imencode('.jpg', frame)
         if not ret:
             continue
-            
+
         frame_bytes = buffer.tobytes()
         yield (b'--frame\r\n'
                b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
@@ -386,6 +397,13 @@ def index():
 def video_feed():
     return Response(generate_frames(), mimetype='multipart/x-mixed-replace; boundary=frame')
 
+@app.route('/api/snapshot')
+def get_snapshot():
+    """Gambar snapshot terakhir untuk panel 'Snapshot Terakhir'."""
+    if last_snapshot_bytes:
+        return Response(last_snapshot_bytes, mimetype='image/jpeg')
+    return ("", 204)
+
 @app.route('/api/data')
 def get_data():
     current_port = ser.port if (ser and ser.is_open) else "Disconnected"
@@ -393,24 +411,44 @@ def get_data():
         "sensor": last_sensor_data,
         "ai": ai_analysis_result,
         "is_processing_api": is_processing_api,
-        "yolo_status": yolo_status,
         "system_state": system_state,
         "arduino_port": current_port,
         "config": {
             "gas_min": GAS_THRESHOLD_MIN,
             "gas_max": GAS_THRESHOLD_MAX,
             "model": GEMINI_MODEL_NAME,
-            "api_key_configured": bool(GOOGLE_API_KEY and model_gemini)
+            "api_key_configured": bool(GOOGLE_API_KEY and gemini_client)
         }
     })
 
 @app.route('/api/resume')
 def resume_system():
-    global system_state, ai_analysis_result, food_present_start_time, analysis_done_for_this_object
+    global system_state, ai_analysis_result
     system_state = "IDLE"
     ai_analysis_result = None
-    food_present_start_time = None
-    analysis_done_for_this_object = False
+    return jsonify({"status": "success"})
+
+@app.route('/api/capture', methods=['POST'])
+def capture_food():
+    """Tombol Capture manual: snapshot frame terakhir & kirim ke Gemini."""
+    global last_snapshot_bytes
+    if is_processing_api or system_state == "ANALYZING":
+        return jsonify({"status": "error", "message": "Masih menganalisis, tunggu selesai."}), 400
+    with frame_lock:
+        frame = latest_frame.copy() if latest_frame is not None else None
+    if frame is None:
+        return jsonify({"status": "error", "message": "Kamera belum siap."}), 400
+    filename = "snapshot_food.jpg"
+    try:
+        cv2.imwrite(filename, frame)
+        print(f"Snapshot manual disimpan ke {os.path.abspath(filename)}")
+    except Exception as e:
+        print(f"GAGAL simpan snapshot: {e}")
+        return jsonify({"status": "error", "message": f"Gagal simpan snapshot: {e}"}), 500
+    ret_snap, buffer_snap = cv2.imencode('.jpg', frame)
+    if ret_snap:
+        last_snapshot_bytes = buffer_snap.tobytes()
+    threading.Thread(target=analyze_food_with_gemini, args=(filename,), daemon=True).start()
     return jsonify({"status": "success"})
 
 @app.route('/api/change_camera')
@@ -445,8 +483,32 @@ def get_config():
         "gas_min": GAS_THRESHOLD_MIN,
         "gas_max": GAS_THRESHOLD_MAX,
         "model": GEMINI_MODEL_NAME,
-        "api_key_configured": bool(GOOGLE_API_KEY and model_gemini)
+        "api_key_configured": bool(GOOGLE_API_KEY and gemini_client)
     })
+
+@app.route('/api/test_api', methods=['POST'])
+def test_api():
+    """Test koneksi API key (yang diketik / yang tersimpan) dengan 1 request teks kecil.
+    Tidak mengubah konfigurasi yang sedang berjalan."""
+    data = request.json or {}
+    key = (data.get('api_key') or '').strip() or GOOGLE_API_KEY
+    model = (data.get('model') or '').strip() or GEMINI_MODEL_NAME
+    if not key:
+        return jsonify({"status": "error", "message": "API key kosong."}), 400
+    try:
+        t0 = time.time()
+        client = genai.Client(api_key=key)
+        resp = client.models.generate_content(
+            model=model,
+            contents="Balas hanya dengan kata: OK"
+        )
+        latency_ms = int((time.time() - t0) * 1000)
+        reply = (resp.text or '').strip()
+        print(f"Test API OK. Model: {model}, {latency_ms}ms, reply: {reply[:50]}")
+        return jsonify({"status": "success", "model": model, "latency_ms": latency_ms, "reply": reply})
+    except Exception as e:
+        print(f"Test API gagal: {e}")
+        return jsonify({"status": "error", "message": str(e)}), 400
 
 @app.route('/api/set_gas_threshold', methods=['POST'])
 def set_gas_threshold():
@@ -462,6 +524,7 @@ def set_gas_threshold():
         GAS_THRESHOLD_MIN = gas_min
         GAS_THRESHOLD_MAX = gas_max
         print(f"Threshold gas diupdate: MIN={gas_min} MAX={gas_max}")
+        save_env_file()
         return jsonify({"status": "success", "gas_min": gas_min, "gas_max": gas_max})
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 400
@@ -482,15 +545,17 @@ def list_models():
     try:
         if not GOOGLE_API_KEY:
             return jsonify({"status": "need_key", "models": FALLBACK_GEMINI_MODELS, "current": GEMINI_MODEL_NAME})
-        genai.configure(api_key=GOOGLE_API_KEY)
+        client = gemini_client or genai.Client(api_key=GOOGLE_API_KEY)
         models = []
-        for m in genai.list_models():
+        for m in client.models.list():
             try:
-                methods = getattr(m, 'supported_generation_methods', []) or []
-                if 'generateContent' in methods:
-                    name = getattr(m, 'name', '')
-                    if name.startswith('models/'):
-                        name = name.replace('models/', '')
+                actions = list(getattr(m, 'supported_actions', None) or []) or \
+                          list(getattr(m, 'supported_generation_methods', None) or [])
+                name = getattr(m, 'name', '') or ''
+                if name.startswith('models/'):
+                    name = name.replace('models/', '')
+                # Jika info actions tidak ada, terima semua model gemini (defensive)
+                if not actions or 'generateContent' in actions:
                     models.append(name)
             except Exception:
                 continue

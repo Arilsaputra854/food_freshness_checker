@@ -1,175 +1,211 @@
 // Real-time Dashboard integration with Flask Backend
 document.addEventListener('DOMContentLoaded', () => {
-    
+
     // DOM Elements
     const tempValue = document.getElementById('temp-value');
     const tempStatus = document.getElementById('temp-status');
     const gasValue = document.getElementById('gas-value');
     const gasStatus = document.getElementById('gas-status');
-    
+
     const statusCard = document.getElementById('main-status-card');
     const statusIcon = document.getElementById('status-icon');
     const statusHeading = document.getElementById('status-heading');
     const statusSubheading = document.getElementById('status-subheading');
-    
-    const foreignObjectValue = document.getElementById('foreign-object-value');
-    const explanationText = document.getElementById('explanation-text');
 
-    const btnResume = document.getElementById('btn-resume');
-    const btnLive = document.getElementById('btn-live');
+    const skorValue = document.getElementById('skor-value');
+    const rincianValue = document.getElementById('rincian-value');
+    const bendaAsingValue = document.getElementById('benda-asing-value');
+    const jenisValue = document.getElementById('jenis-value');
+    const penjelasanText = document.getElementById('penjelasan-text');
+
+    const snapshotImg = document.getElementById('snapshot-img');
+    const snapshotPlaceholder = document.getElementById('snapshot-placeholder');
+
+    const btnAnalisa = document.getElementById('btn-analisa');
+    let prevState = null;
+
+    function resetReport() {
+        skorValue.textContent = '–';
+        rincianValue.textContent = '–';
+        bendaAsingValue.textContent = '–';
+        bendaAsingValue.style.color = 'inherit';
+        jenisValue.textContent = '–';
+    }
+
+    function refreshSnapshot() {
+        if (!snapshotImg) return;
+        snapshotImg.src = '/api/snapshot?t=' + Date.now();
+        snapshotImg.style.display = 'block';
+        if (snapshotPlaceholder) snapshotPlaceholder.style.display = 'none';
+    }
 
     // Fetch data from Flask API
     async function updateDashboardData() {
         try {
             const response = await fetch('/api/data');
             const data = await response.json();
-            
-            // Handle Arduino Port Info
+
+            // Handle Arduino Info
             const portInfo = document.getElementById('arduino-port-info');
-            if (portInfo && data.arduino_port) {
-                portInfo.textContent = `Arduino Serial: ${data.arduino_port} @ 9600 baud`;
+            if (portInfo) {
+                if (data.arduino_port && data.arduino_port !== 'Disconnected') {
+                    portInfo.textContent = `Arduino: ${data.arduino_port} @ 9600 baud`;
+                } else {
+                    portInfo.textContent = 'Arduino: Tidak terhubung';
+                }
             }
 
-            // Handle Resume Button Visibility
-            if (data.system_state === "PAUSED") {
-                btnResume.style.display = 'block';
-                btnLive.textContent = "Berhenti";
-                btnLive.classList.remove('active');
-            } else {
-                btnResume.style.display = 'none';
-                btnLive.textContent = "Langsung";
-                btnLive.classList.add('active');
+            // Handle Analisa Button state (single-button flow)
+            if (btnAnalisa) {
+                if (data.system_state === 'PAUSED') {
+                    btnAnalisa.textContent = '🔄  Analisis Berikutnya';
+                    btnAnalisa.classList.add('resume');
+                    btnAnalisa.disabled = false;
+                } else if (data.is_processing_api || data.system_state === 'ANALYZING') {
+                    btnAnalisa.textContent = '⏳  Menganalisis...';
+                    btnAnalisa.classList.remove('resume');
+                    btnAnalisa.disabled = true;
+                } else {
+                    btnAnalisa.innerHTML = '📷&nbsp;&nbsp;Analisa Sekarang';
+                    btnAnalisa.classList.remove('resume');
+                    btnAnalisa.disabled = false;
+                }
             }
 
             // 1. Update Sensor Data
             if (data.sensor) {
                 const temp = data.sensor.temp.toFixed(1);
                 const gas = data.sensor.gas;
-                
+
                 tempValue.textContent = temp;
                 gasValue.textContent = gas;
-                
+
                 if (temp > 35) {
-                    tempStatus.textContent = "Hangat";
-                    tempStatus.style.color = "var(--status-warning)";
+                    tempStatus.textContent = 'Hangat';
+                    tempStatus.style.color = 'var(--status-warning)';
                 } else if (temp < 0) {
-                    tempStatus.textContent = "Beku";
-                    tempStatus.style.color = "var(--status-safe)";
+                    tempStatus.textContent = 'Beku';
+                    tempStatus.style.color = 'var(--status-safe)';
                 } else {
-                    tempStatus.textContent = "Normal";
-                    tempStatus.style.color = "var(--status-safe)";
+                    tempStatus.textContent = 'Normal';
+                    tempStatus.style.color = 'var(--status-safe)';
                 }
-                
+
                 // Threshold gas dinamis dari Settings (fallback ke default backend)
                 const gasMin = (data.config && data.config.gas_min != null) ? data.config.gas_min : 450;
                 const gasMax = (data.config && data.config.gas_max != null) ? data.config.gas_max : 800;
                 if (gas > gasMax) {
-                    gasStatus.textContent = "Tinggi";
-                    gasStatus.style.color = "var(--status-danger)";
+                    gasStatus.textContent = 'Tinggi';
+                    gasStatus.style.color = 'var(--status-danger)';
                 } else if (gas >= gasMin) {
-                    gasStatus.textContent = "Sedang";
-                    gasStatus.style.color = "var(--status-warning)";
+                    gasStatus.textContent = 'Sedang';
+                    gasStatus.style.color = 'var(--status-warning)';
                 } else {
-                    gasStatus.textContent = "Segar";
-                    gasStatus.style.color = "var(--status-safe)";
+                    gasStatus.textContent = 'Segar';
+                    gasStatus.style.color = 'var(--status-safe)';
                 }
             }
 
-            // 2. Update AI & YOLO Status
+            // 2. Update AI Status
             if (data.is_processing_api) {
-                // Phase 1: Analyzing with Gemini
                 statusCard.className = 'card status-card analyzing';
-                statusIcon.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>';
-                statusHeading.textContent = "Menganalisis...";
-                statusSubheading.textContent = "Mengirim ke Gemini Vision API";
-                explanationText.textContent = "Memproses gambar di cloud...";
-                foreignObjectValue.textContent = "--";
-                foreignObjectValue.style.color = "inherit";
+                statusIcon.textContent = '⏳';
+                statusHeading.textContent = 'Menganalisis...';
+                statusSubheading.textContent = 'Mengirim ke Gemini Vision API';
+                penjelasanText.textContent = 'Memproses gambar di cloud...';
+                resetReport();
             } else if (data.ai && data.ai.final_status) {
-                // Update Score Display
-                const scoreEl = document.getElementById('decision-score');
-                if (scoreEl) scoreEl.textContent = data.ai.score || 0;
+                skorValue.textContent = data.ai.score != null ? data.ai.score : '–';
 
-                // Update Breakdown
-                const breakdownRow = document.getElementById('breakdown-row');
-                const breakdownEl = document.getElementById('score-breakdown');
-                if (data.ai.score_breakdown && breakdownRow && breakdownEl) {
-                    breakdownRow.style.display = 'flex';
+                if (data.ai.score_breakdown) {
                     const b = data.ai.score_breakdown;
-                    breakdownEl.textContent = `Gas: +${b.gas} | Suhu: +${b.temp} | AI: +${b.visual}`;
+                    rincianValue.textContent = `Gas: +${b.gas} | Suhu: +${b.temp} | AI: +${b.visual}`;
+                } else {
+                    rincianValue.textContent = '–';
                 }
 
-                // Result logic
-                if (data.ai.final_status === "Aman") {
+                const asing = data.ai.ada_benda_asing
+                    ? (data.ai.benda_asing_detail || 'Terdeteksi')
+                    : 'Tidak Terdeteksi';
+                bendaAsingValue.textContent = asing;
+                jenisValue.textContent = data.ai.jenis_makanan || '–';
+
+                if (data.ai.final_status === 'Aman') {
                     statusCard.className = 'card status-card safe';
-                    statusIcon.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>';
-                    statusHeading.textContent = "AMAN";
-                    statusSubheading.textContent = "Makanan Segar & Layak";
-                    
-                    foreignObjectValue.textContent = data.ai.ada_benda_asing ? (data.ai.benda_asing_detail || "Terdeteksi") : "Tidak Terdeteksi";
-                    foreignObjectValue.style.color = "var(--status-safe)";
-                } else if (data.ai.final_status === "Risiko") {
+                    statusIcon.textContent = '✅';
+                    statusHeading.textContent = 'AMAN';
+                    statusSubheading.textContent = 'Makanan Segar & Layak';
+                    bendaAsingValue.style.color = 'var(--status-safe)';
+                } else if (data.ai.final_status === 'Risiko') {
                     statusCard.className = 'card status-card warning';
-                    statusIcon.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>';
-                    statusHeading.textContent = "RISIKO";
-                    statusSubheading.textContent = "Perlu Perhatian Khusus";
-                    
-                    foreignObjectValue.textContent = data.ai.ada_benda_asing ? (data.ai.benda_asing_detail || "Terdeteksi") : "Tidak Terdeteksi";
-                    foreignObjectValue.style.color = "var(--status-warning)";
-                } else if (data.ai.final_status === "Bahaya") {
+                    statusIcon.textContent = '⚠️';
+                    statusHeading.textContent = 'RISIKO';
+                    statusSubheading.textContent = 'Perlu Perhatian Khusus';
+                    bendaAsingValue.style.color = 'var(--status-warning)';
+                } else if (data.ai.final_status === 'Bahaya') {
                     statusCard.className = 'card status-card danger';
-                    statusIcon.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>';
-                    statusHeading.textContent = "BAHAYA";
-                    statusSubheading.textContent = "Kontaminasi / Tidak Segar";
-                    
-                    foreignObjectValue.textContent = data.ai.ada_benda_asing ? (data.ai.benda_asing_detail || "Terdeteksi") : "Tidak Terdeteksi";
-                    foreignObjectValue.style.color = "var(--status-danger)";
+                    statusIcon.textContent = '⛔';
+                    statusHeading.textContent = 'BAHAYA';
+                    statusSubheading.textContent = 'Kontaminasi / Tidak Segar';
+                    bendaAsingValue.style.color = 'var(--status-danger)';
                 }
-                
-                // FIXED: Update explanation text when analysis is successful
-                explanationText.textContent = data.ai.penjelasan || "Analisis selesai.";
+
+                penjelasanText.textContent = data.ai.penjelasan || 'Analisis selesai.';
+
+                // Baru masuk PAUSED -> tampilkan snapshot terakhir
+                if (data.system_state === 'PAUSED' && prevState !== 'PAUSED') {
+                    refreshSnapshot();
+                }
             } else {
-                // Phase 0: Waiting or YOLO Detected
+                // Phase 0: Siap
                 statusCard.className = 'card status-card';
-                if (data.yolo_status === "detected") {
-                    statusIcon.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
-                    statusHeading.textContent = "Objek Terdeteksi";
-                    statusSubheading.textContent = "Menahan posisi...";
-                } else if (data.system_state === "IDLE") {
-                    statusIcon.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>';
-                    statusHeading.textContent = "Menunggu Objek";
-                    statusSubheading.textContent = "Letakkan makanan di area kamera";
-                }
-                foreignObjectValue.textContent = "--";
-                foreignObjectValue.style.color = "inherit";
-                
-                if (data.system_state === "PAUSED") {
-                    explanationText.textContent = data.ai ? data.ai.penjelasan : "Analisis selesai.";
-                } else {
-                    explanationText.textContent = "Menunggu deteksi objek...";
-                    const breakdownRow = document.getElementById('breakdown-row');
-                    if (breakdownRow) breakdownRow.style.display = 'none';
+                if (data.system_state === 'IDLE') {
+                    statusIcon.textContent = '📷';
+                    statusHeading.textContent = 'Siap';
+                    statusSubheading.textContent = 'Klik tombol Analisa untuk memulai';
+                    penjelasanText.textContent = '';
+                    resetReport();
+                } else if (data.system_state === 'PAUSED') {
+                    penjelasanText.textContent = data.ai ? data.ai.penjelasan : 'Analisis selesai.';
                 }
             }
+
+            prevState = data.system_state;
         } catch (error) {
-            console.error("Gagal mengambil data:", error);
+            console.error('Gagal mengambil data:', error);
         }
     }
 
-    if (btnResume) {
-        btnResume.addEventListener('click', async () => {
+    if (btnAnalisa) {
+        btnAnalisa.addEventListener('click', async () => {
             try {
-                await fetch('/api/resume');
-                // Force immediate update
+                // Mode PAUSED: tombol berfungsi sebagai Resume
+                const stateRes = await fetch('/api/data');
+                const stateData = await stateRes.json();
+                if (stateData.system_state === 'PAUSED') {
+                    await fetch('/api/resume');
+                    updateDashboardData();
+                    return;
+                }
+                btnAnalisa.disabled = true;
+                const response = await fetch('/api/capture', { method: 'POST' });
+                const res = await response.json();
+                if (res.status !== 'success') {
+                    alert(res.message || 'Gagal analisa.');
+                    btnAnalisa.disabled = false;
+                }
                 updateDashboardData();
             } catch (err) {
-                console.error("Failed to resume", err);
+                console.error('Failed to analyse', err);
+                alert('Error koneksi ke server.');
+                btnAnalisa.disabled = false;
             }
         });
     }
 
     // Fetch data every 500ms for fast UI responsiveness
     setInterval(updateDashboardData, 500);
+    updateDashboardData();
 
     const cameraSelect = document.getElementById('camera-select');
     if (cameraSelect) {
@@ -178,7 +214,7 @@ document.addEventListener('DOMContentLoaded', () => {
             try {
                 await fetch(`/api/change_camera?index=${index}`);
             } catch (err) {
-                console.error("Failed to change camera", err);
+                console.error('Failed to change camera', err);
             }
         });
     }
@@ -201,7 +237,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             arduinoSelect.value = currentVal;
         } catch (err) {
-            console.error("Failed to list ports", err);
+            console.error('Failed to list ports', err);
         }
     }
 
@@ -214,11 +250,11 @@ document.addEventListener('DOMContentLoaded', () => {
             try {
                 const response = await fetch(`/api/change_arduino?port=${port}`);
                 const res = await response.json();
-                if (res.status === "error") {
+                if (res.status === 'error') {
                     alert(`Gagal menyambung ke Arduino di ${port}. Pastikan port benar.`);
                 }
             } catch (err) {
-                console.error("Failed to change arduino port", err);
+                console.error('Failed to change arduino port', err);
             }
         });
     }
@@ -250,8 +286,10 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // 5. API Key Handling
+    // 5. API Key + Model + Gas Threshold Handling
     const saveKeyBtn = document.getElementById('save-key');
+    const testApiBtn = document.getElementById('test-api');
+    const testResult = document.getElementById('test-result');
     const geminiInput = document.getElementById('gemini-key');
     const geminiModelSelect = document.getElementById('gemini-model');
     const refreshModelsBtn = document.getElementById('refresh-models');
@@ -263,20 +301,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function setModelStatus(text, mode) {
         if (!modelStatus) return;
-        modelStatus.textContent = text || "";
-        modelStatus.className = "model-status" + (mode ? " " + mode : "");
+        modelStatus.textContent = text || '';
+        modelStatus.className = 'model-status' + (mode ? ' ' + mode : '');
     }
 
     // Isi picker model dari backend (otomatis terpanggil setelah save API key)
     async function loadModels() {
         if (!geminiModelSelect) return;
-        setModelStatus("memuat...", "loading");
+        setModelStatus('memuat...', 'loading');
         try {
             const response = await fetch('/api/list_models');
             const res = await response.json();
             const models = res.models || [];
-            const current = res.current || "";
-            geminiModelSelect.innerHTML = "";
+            const current = res.current || '';
+            geminiModelSelect.innerHTML = '';
             models.forEach(name => {
                 const opt = document.createElement('option');
                 opt.value = name;
@@ -285,18 +323,18 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             if (current) {
                 geminiModelSelect.value = current;
-                setModelStatus("● " + current, "");
+                setModelStatus('● ' + current, '');
             } else {
-                setModelStatus("", "");
+                setModelStatus('', '');
             }
-            if (res.status === "need_key") {
-                setModelStatus("simpan API key dulu", "error");
-            } else if (res.status === "fallback") {
-                setModelStatus("● " + current + " (offline list)", "loading");
+            if (res.status === 'need_key') {
+                setModelStatus('simpan API key dulu', 'error');
+            } else if (res.status === 'fallback') {
+                setModelStatus('● ' + current + ' (offline list)', 'loading');
             }
         } catch (err) {
-            console.error("Gagal memuat model", err);
-            setModelStatus("gagal memuat", "error");
+            console.error('Gagal memuat model', err);
+            setModelStatus('gagal memuat', 'error');
         }
     }
 
@@ -320,10 +358,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     geminiModelSelect.appendChild(opt);
                 }
                 geminiModelSelect.value = cfg.model;
-                setModelStatus("● " + cfg.model, "");
+                setModelStatus('● ' + cfg.model, '');
             }
         } catch (err) {
-            console.error("Gagal memuat config", err);
+            console.error('Gagal memuat config', err);
         }
     }
 
@@ -339,7 +377,7 @@ document.addEventListener('DOMContentLoaded', () => {
         geminiModelSelect.addEventListener('change', async (e) => {
             const model = e.target.value;
             if (!model) return;
-            setModelStatus("menyimpan...", "loading");
+            setModelStatus('menyimpan...', 'loading');
             try {
                 const response = await fetch('/api/set_model', {
                     method: 'POST',
@@ -347,15 +385,15 @@ document.addEventListener('DOMContentLoaded', () => {
                     body: JSON.stringify({ model })
                 });
                 const res = await response.json();
-                if (res.status === "success") {
-                    setModelStatus("● " + res.model, "");
+                if (res.status === 'success') {
+                    setModelStatus('● ' + res.model, '');
                 } else {
-                    setModelStatus("gagal simpan", "error");
-                    alert("Gagal mengganti model: " + (res.message || "unknown error"));
+                    setModelStatus('gagal simpan', 'error');
+                    alert('Gagal mengganti model: ' + (res.message || 'unknown error'));
                 }
             } catch (err) {
-                console.error("Error set model", err);
-                setModelStatus("error koneksi", "error");
+                console.error('Error set model', err);
+                setModelStatus('error koneksi', 'error');
             }
         });
     }
@@ -364,9 +402,9 @@ document.addEventListener('DOMContentLoaded', () => {
         saveGasBtn.addEventListener('click', async () => {
             const gasMin = parseInt(gasMinInput.value, 10);
             const gasMax = parseInt(gasMaxInput.value, 10);
-            if (isNaN(gasMin) || isNaN(gasMax)) return alert("Isi Min dan Max gas dengan angka!");
-            if (gasMin >= gasMax) return alert("Min harus lebih kecil dari Max!");
-            saveGasBtn.textContent = "Menyimpan...";
+            if (isNaN(gasMin) || isNaN(gasMax)) return alert('Isi Min dan Max gas dengan angka!');
+            if (gasMin >= gasMax) return alert('Min harus lebih kecil dari Max!');
+            saveGasBtn.textContent = 'Menyimpan...';
             saveGasBtn.disabled = true;
             try {
                 const response = await fetch('/api/set_gas_threshold', {
@@ -375,28 +413,67 @@ document.addEventListener('DOMContentLoaded', () => {
                     body: JSON.stringify({ gas_min: gasMin, gas_max: gasMax })
                 });
                 const res = await response.json();
-                if (res.status === "success") {
+                if (res.status === 'success') {
                     alert(`Threshold gas tersimpan: Min=${res.gas_min}, Max=${res.gas_max}`);
                     loadConfig();
                 } else {
-                    alert("Gagal simpan: " + (res.message || "unknown error"));
+                    alert('Gagal simpan: ' + (res.message || 'unknown error'));
                 }
             } catch (err) {
-                console.error("Error saving gas threshold", err);
-                alert("Error koneksi ke server.");
+                console.error('Error saving gas threshold', err);
+                alert('Error koneksi ke server.');
             } finally {
-                saveGasBtn.textContent = "Simpan Threshold Gas";
+                saveGasBtn.textContent = 'Simpan Threshold Gas';
                 saveGasBtn.disabled = false;
             }
         });
     }
-    
+
+    if (testApiBtn) {
+        testApiBtn.addEventListener('click', async () => {
+            const key = geminiInput.value.trim(); // kosong = test key yang tersimpan
+            const model = geminiModelSelect ? geminiModelSelect.value : '';
+            testApiBtn.textContent = '...';
+            testApiBtn.disabled = true;
+            if (testResult) {
+                testResult.textContent = 'Menghubungi Gemini...';
+                testResult.style.color = 'var(--text-secondary)';
+            }
+            try {
+                const response = await fetch('/api/test_api', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ api_key: key, model })
+                });
+                const res = await response.json();
+                if (testResult) {
+                    if (res.status === 'success') {
+                        testResult.textContent = `✅ API OK — ${res.model} (${res.latency_ms}ms, balas: "${res.reply}")`;
+                        testResult.style.color = 'var(--status-safe)';
+                    } else {
+                        testResult.textContent = `❌ Gagal: ${res.message || 'unknown error'}`;
+                        testResult.style.color = 'var(--status-danger)';
+                    }
+                }
+            } catch (err) {
+                console.error('Error test API', err);
+                if (testResult) {
+                    testResult.textContent = '❌ Error koneksi ke server.';
+                    testResult.style.color = 'var(--status-danger)';
+                }
+            } finally {
+                testApiBtn.textContent = 'Test';
+                testApiBtn.disabled = false;
+            }
+        });
+    }
+
     if (saveKeyBtn) {
         saveKeyBtn.addEventListener('click', async () => {
             const key = geminiInput.value;
-            if (!key) return alert("Masukkan API Key!");
-            
-            saveKeyBtn.textContent = "Saving...";
+            if (!key) return alert('Masukkan API Key!');
+
+            saveKeyBtn.textContent = 'Saving...';
             saveKeyBtn.disabled = true;
 
             try {
@@ -406,18 +483,18 @@ document.addEventListener('DOMContentLoaded', () => {
                     body: JSON.stringify({ api_key: key })
                 });
                 const res = await response.json();
-                if (res.status === "success") {
-                    alert("API Key Berhasil Disimpan & Dikonfigurasi!");
-                    geminiInput.value = ""; // Clear for security
+                if (res.status === 'success') {
+                    alert('API Key Berhasil Disimpan & Dikonfigurasi!');
+                    geminiInput.value = ''; // Clear for security
                     await loadModels(); // Otomatis isi picker model dari key yang baru
                 } else {
-                    alert("Gagal konfigurasi API Key.");
+                    alert('Gagal konfigurasi API Key.');
                 }
             } catch (err) {
-                console.error("Error saving API key", err);
-                alert("Error koneksi ke server.");
+                console.error('Error saving API key', err);
+                alert('Error koneksi ke server.');
             } finally {
-                saveKeyBtn.textContent = "Save";
+                saveKeyBtn.textContent = 'Save';
                 saveKeyBtn.disabled = false;
             }
         });
